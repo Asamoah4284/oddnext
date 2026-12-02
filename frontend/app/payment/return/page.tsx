@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
@@ -191,7 +192,7 @@ function PaymentReturnInner() {
             <button
               type="button"
               onClick={() => {
-                void navigator.clipboard.writeText(paid.revealCode || "");
+                void copyText(paid.revealCode || "");
                 setCopied(true);
                 setTimeout(() => setCopied(false), 2500);
               }}

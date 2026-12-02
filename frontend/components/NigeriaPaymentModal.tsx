@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import { useEffect, useRef, useState } from "react";
 import { submitPaymentProof, verifyCheckout, type PaymentVerify } from "@/lib/payments";
 import { productLabel } from "@/lib/products";
@@ -75,7 +76,7 @@ export function NigeriaPaymentModal({
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(accountNumber);
+      await copyText(accountNumber);
       setCopied(true);
       setTimeout(() => setCopied(false), 2200);
     } catch {

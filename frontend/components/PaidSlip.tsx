@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import { useMemo, useState } from "react";
 import { getProduct } from "@/lib/products";
 import type { PaidTip } from "@/lib/payments";
@@ -66,7 +67,7 @@ export function PaidSlip({
   }, [tips]);
 
   const handleCopy = (code: string) => {
-    void navigator.clipboard.writeText(code);
+    void copyText(code);
     setCopiedCode(code);
     setTimeout(() => setCopiedCode(null), 2500);
   };

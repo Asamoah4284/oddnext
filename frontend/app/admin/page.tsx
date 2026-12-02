@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import Link from "next/link";
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import { AdminLogin } from "@/components/AdminLogin";
@@ -10,6 +11,8 @@ import { productLabel, type SlipProductId } from "@/lib/products";
 import { useProducts } from "@/components/ProductsProvider";
 import { AdminPricesEditor } from "@/components/AdminPricesEditor";
 import { AdminPaymentsAnalytics } from "@/components/AdminPaymentsAnalytics";
+import { AdminVipCodes } from "@/components/AdminVipCodes";
+import { AdminMessages } from "@/components/AdminMessages";
 import { BetslipPasteModal } from "@/components/BetslipPasteModal";
 import type { AdminTip } from "@/lib/types";
 import {
@@ -37,6 +40,7 @@ import {
   IconDashboard,
   IconBell,
   IconMoon,
+  IconCrown,
 } from "@/components/Icons";
 
 const PAGE_SIZE = 8;
@@ -114,7 +118,7 @@ export default function AdminPage() {
   const { user, token, logout } = useAuth();
   const { slipProducts } = useProducts();
 
-  const [adminTab, setAdminTab] = useState<"picks" | "prices" | "payments">("picks");
+  const [adminTab, setAdminTab] = useState<"picks" | "prices" | "payments" | "vipCodes" | "messages">("picks");
   const [tips, setTips] = useState<AdminTip[]>([]);
   const [form, setForm] = useState(emptyTip);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -264,7 +268,7 @@ export default function AdminPage() {
 
   function handleCopyBookingCode(key: string, code: string) {
     if (!code) return;
-    void navigator.clipboard.writeText(code);
+    void copyText(code);
     setCopiedCodeKey(key);
     setTimeout(() => {
       setCopiedCodeKey(null);
@@ -611,6 +615,54 @@ export default function AdminPage() {
             </div>
           </button>
 
+          <button
+            type="button"
+            onClick={() => {
+              setAdminTab("vipCodes");
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs font-semibold transition ${
+              adminTab === "vipCodes"
+                ? "bg-blue-50 text-blue-600 shadow-sm"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <IconCrown className={`h-4 w-4 ${adminTab === "vipCodes" ? "text-blue-600" : "text-slate-400"}`} />
+              <span>VIP Codes</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-violet-50 px-1.5 py-0.2 text-[10px] font-bold text-violet-600">
+                FREE
+              </span>
+              <IconChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setAdminTab("messages");
+              setMobileMenuOpen(false);
+            }}
+            className={`w-full flex items-center justify-between rounded-xl px-3.5 py-2.5 text-xs font-semibold transition ${
+              adminTab === "messages"
+                ? "bg-blue-50 text-blue-600 shadow-sm"
+                : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
+            }`}
+          >
+            <div className="flex items-center gap-3">
+              <IconBell className={`h-4 w-4 ${adminTab === "messages" ? "text-blue-600" : "text-slate-400"}`} />
+              <span>Messages</span>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <span className="rounded-full bg-emerald-50 px-1.5 py-0.2 text-[10px] font-bold text-emerald-600">
+                SMS
+              </span>
+              <IconChevronRight className="h-3.5 w-3.5 text-slate-400" />
+            </div>
+          </button>
+
           <Link
             href="/"
             target="_blank"
@@ -797,6 +849,10 @@ export default function AdminPage() {
             </div>
           ) : adminTab === "payments" ? (
             <AdminPaymentsAnalytics token={token} />
+          ) : adminTab === "vipCodes" ? (
+            <AdminVipCodes token={token} />
+          ) : adminTab === "messages" ? (
+            <AdminMessages token={token} />
           ) : (
             <>
               {/* Compact Sleek Metric Cards */}

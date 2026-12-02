@@ -9,7 +9,8 @@ const paymentSchema = new Schema(
     currency: { type: String, default: "GHS" },
     provider: {
       type: String,
-      enum: ["moolre", "paystack", "opay", "manual"],
+      // "admin" = complimentary VIP code issued from the admin panel (amount 0)
+      enum: ["moolre", "paystack", "opay", "manual", "admin"],
       default: "moolre",
     },
     status: {

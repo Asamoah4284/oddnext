@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import { useEffect, useState, useMemo } from "react";
 import { apiFetch, ApiError } from "@/lib/api";
 import { formatDateTime } from "@/lib/format";
@@ -2285,7 +2286,7 @@ export function AdminPaymentsAnalytics({ token }: AdminPaymentsAnalyticsProps) {
                             <button
                               type="button"
                               onClick={() => {
-                                void navigator.clipboard.writeText(p.revealCode || "");
+                                void copyText(p.revealCode || "");
                                 setActionMessage(`Copied access code ${p.revealCode}`);
                                 setTimeout(() => setActionMessage(""), 2000);
                               }}
@@ -2571,7 +2572,7 @@ export function AdminPaymentsAnalytics({ token }: AdminPaymentsAnalyticsProps) {
                             <button
                               type="button"
                               onClick={() => {
-                                void navigator.clipboard.writeText(p.revealCode || "");
+                                void copyText(p.revealCode || "");
                                 setActionMessage(`Copied access code ${p.revealCode}`);
                                 setTimeout(() => setActionMessage(""), 2000);
                               }}
@@ -2898,7 +2899,7 @@ export function AdminPaymentsAnalytics({ token }: AdminPaymentsAnalyticsProps) {
                 onClick={() => {
                   const phoneNum = previewProof.customer.phone || previewProof.phone || "";
                   const text = `Hello! Your ${productLabel(previewProof.product)} payment has been approved! Visit our site and enter your phone number (${phoneNum}) to view today's odds slip and booking codes immediately.`;
-                  void navigator.clipboard.writeText(text);
+                  void copyText(text);
                   setActionMessage("✓ Copied WhatsApp notification message!");
                   setTimeout(() => setActionMessage(""), 3000);
                 }}

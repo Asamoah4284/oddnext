@@ -1,5 +1,6 @@
 "use client";
 
+import { copyText } from "@/lib/clipboard";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useAuth } from "@/components/AuthProvider";
 import { MoolreCheckout } from "@/components/MoolreCheckout";
@@ -554,7 +555,7 @@ export function TipsTable({ initial }: { initial: TipsResponse }) {
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard.writeText(cluster.code);
+                        void copyText(cluster.code);
                         setCopiedClusterCode(cluster.code);
                         setTimeout(() => setCopiedClusterCode(null), 2000);
                       }}

@@ -17,7 +17,10 @@ import { config } from "../config.js";
 import { Payment } from "../models/Payment.js";
 import { Payout } from "../models/Payout.js";
 import { fulfillVipPayment } from "../services/vip.js";
-import { generateUniqueRevealCode } from "../services/codes.js";
+import { codeExpiry, generateUniqueRevealCode, maskPhone } from "../services/codes.js";
+import { formatPhoneForMoolre, sendMoolreSms } from "../services/sms.js";
+import { Broadcast } from "../models/Broadcast.js";
+import { randomUUID } from "node:crypto";
 import { HttpError } from "../utils/httpError.js";
 
 export const adminRouter = Router();
@@ -443,8 +446,10 @@ adminRouter.get("/payments/analytics", async (req, res, next) => {
     );
 
     const [allPaid, statusCounts, allProducts] = await Promise.all([
-      Payment.find({ status: "paid" }),
+      // Complimentary admin VIP codes (provider "admin") are not sales
+      Payment.find({ status: "paid", provider: { $ne: "admin" } }),
       Payment.aggregate([
+        { $match: { provider: { $ne: "admin" } } },
         {
           $group: {
             _id: "$status",
@@ -1296,3 +1301,301 @@ adminRouter.delete("/payouts/:id", async (req, res, next) => {
 });
 
 
+
+// ==========================================
+// COMPLIMENTARY VIP CODES (issued by admin)
+// ==========================================
+// Stored as a paid VIP Payment with amount 0 and provider "admin", so the code
+// works through the normal reveal flow with the usual VIP limits
+// (2 devices, 3 unlocks a day) and expires like any VIP pass. Excluded from
+// revenue analytics.
+
+const vipCodeSchema = z.object({
+  days: z.coerce.number().int().min(1).max(90).default(7),
+  note: z.string().trim().max(120).optional().default(""),
+  phone: z.string().trim().max(20).optional().default(""),
+  sendSms: z.boolean().optional().default(false),
+});
+
+function serializeVipCode(p: {
+  _id: { toString(): string };
+  revealCode?: string | null;
+  proofNote?: string | null;
+  phone?: string | null;
+  vipExpiresAt?: Date | null;
+  deviceIds?: string[] | null;
+  unlockCount?: number | null;
+  smsSent?: boolean | null;
+  requestedByName?: string;
+  createdAt?: Date;
+}) {
+  const now = new Date();
+  const expiresAt = codeExpiry({ codeType: "vip", product: "vip", vipExpiresAt: p.vipExpiresAt, createdAt: p.createdAt });
+  return {
+    id: p._id.toString(),
+    code: p.revealCode || "",
+    note: p.proofNote || "",
+    phone: p.phone || "",
+    expiresAt,
+    active: expiresAt > now,
+    devicesUsed: (p.deviceIds ?? []).length,
+    unlockCount: p.unlockCount ?? 0,
+    smsSent: Boolean(p.smsSent),
+    createdAt: p.createdAt,
+  };
+}
+
+adminRouter.get("/vip-codes", async (_req, res, next) => {
+  try {
+    const codes = await Payment.find({ provider: "admin", product: "vip" })
+      .sort({ createdAt: -1 })
+      .limit(200);
+    res.json({ codes: codes.map(serializeVipCode) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post("/vip-codes", async (req: AuthedRequest, res, next) => {
+  try {
+    const body = vipCodeSchema.parse(req.body ?? {});
+    const now = new Date();
+    const revealCode = await generateUniqueRevealCode("vip");
+
+    const payment = await Payment.create({
+      userId: req.user!.id,
+      externalRef: `ADM-VIP-${randomUUID().replace(/-/g, "").slice(0, 16)}`,
+      product: "vip",
+      amount: 0,
+      currency: "GHS",
+      provider: "admin",
+      status: "paid",
+      phone: body.phone,
+      proofNote: body.note,
+      revealCode,
+      codeType: "vip",
+      maxUnlocks: body.days * 3,
+      maxDailyUnlocks: 3,
+      vipExpiresAt: new Date(now.getTime() + body.days * 24 * 60 * 60 * 1000),
+      paidAt: now,
+      slipViewed: true,
+    });
+
+    let smsSent = false;
+    if (body.sendSms && body.phone) {
+      smsSent = await sendMoolreSms(
+        body.phone,
+        `Oddnext: you've been given VIP access for ${body.days} day${body.days === 1 ? "" : "s"}. Your unlock code is ${revealCode}. Enter it on the site to view all boards. Do not share this code.`
+      ).catch(() => false);
+      if (smsSent) {
+        payment.smsSent = true;
+        await payment.save();
+      }
+    }
+
+    res.status(201).json({
+      code: serializeVipCode(payment),
+      smsSent,
+      message:
+        body.sendSms && body.phone
+          ? smsSent
+            ? `VIP code ${revealCode} created and sent by SMS to ${maskPhone(body.phone)}.`
+            : `VIP code ${revealCode} created, but the SMS could not be sent (Nigerian numbers aren't supported). Share it manually.`
+          : `VIP code ${revealCode} created. Valid for ${body.days} day${body.days === 1 ? "" : "s"}.`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post("/vip-codes/:id/revoke", async (req, res, next) => {
+  try {
+    const id = String(req.params.id);
+    const payment = mongoose.isValidObjectId(id)
+      ? await Payment.findOne({ _id: id, provider: "admin" })
+      : null;
+    if (!payment) throw new HttpError(404, "VIP code not found");
+    const now = new Date();
+    payment.vipExpiresAt = now;
+    payment.activeSessionExpiresAt = now;
+    payment.activeSessionToken = "";
+    await payment.save();
+    res.json({ code: serializeVipCode(payment), message: `Code ${payment.revealCode} revoked.` });
+  } catch (err) {
+    next(err);
+  }
+});
+
+// ==========================================
+// SMS BROADCASTS TO CUSTOMERS
+// ==========================================
+// Texts every distinct phone number with a paid purchase. Nigerian numbers are
+// skipped (SMS provider doesn't support +234). Sending runs in the background
+// and progress is stored on the Broadcast record so the admin page can poll it.
+
+type BroadcastAudience = "all" | "vip" | "recent";
+
+const broadcastSchemaBody = z.object({
+  message: z.string().trim().min(3, "Write a message").max(459, "Keep it under 459 characters (3 SMS)"),
+  audience: z.enum(["all", "vip", "recent"]).default("all"),
+  testPhone: z.string().trim().max(20).optional().default(""),
+});
+
+async function collectAudiencePhones(audience: BroadcastAudience) {
+  const now = new Date();
+  const filter: Record<string, unknown> = { status: "paid", phone: { $nin: ["", null] } };
+  if (audience === "vip") {
+    filter.$or = [{ product: "vip" }, { codeType: "vip" }];
+    filter.vipExpiresAt = { $gt: now };
+  } else if (audience === "recent") {
+    filter.createdAt = { $gte: new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000) };
+  }
+  const rawPhones: string[] = await Payment.distinct("phone", filter);
+
+  const ghana = new Set<string>();
+  let nigeria = 0;
+  const seenNg = new Set<string>();
+  for (const raw of rawPhones) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (digits.length < 9) continue;
+    const formatted = formatPhoneForMoolre(String(raw));
+    if (formatted.startsWith("234")) {
+      if (!seenNg.has(formatted)) {
+        seenNg.add(formatted);
+        nigeria += 1;
+      }
+      continue;
+    }
+    ghana.add(formatted);
+  }
+  return { phones: [...ghana], nigeria };
+}
+
+function serializeBroadcast(b: {
+  _id: { toString(): string };
+  message: string;
+  audience?: string | null;
+  status?: string | null;
+  total?: number | null;
+  sent?: number | null;
+  failed?: number | null;
+  skippedNigeria?: number | null;
+  createdBy?: string | null;
+  createdAt?: Date;
+  finishedAt?: Date | null;
+}) {
+  return {
+    id: b._id.toString(),
+    message: b.message,
+    audience: b.audience || "all",
+    status: b.status || "done",
+    total: b.total ?? 0,
+    sent: b.sent ?? 0,
+    failed: b.failed ?? 0,
+    skippedNigeria: b.skippedNigeria ?? 0,
+    createdBy: b.createdBy || "",
+    createdAt: b.createdAt,
+    finishedAt: b.finishedAt ?? null,
+  };
+}
+
+async function runBroadcast(broadcastId: string, phones: string[], message: string) {
+  const CONCURRENCY = 5;
+  let sent = 0;
+  let failed = 0;
+  let index = 0;
+
+  async function worker() {
+    while (index < phones.length) {
+      const phone = phones[index++];
+      const ok = await sendMoolreSms(phone, message).catch(() => false);
+      if (ok) sent += 1;
+      else failed += 1;
+      // Save progress every 20 messages
+      if ((sent + failed) % 20 === 0) {
+        await Broadcast.updateOne({ _id: broadcastId }, { $set: { sent, failed } }).catch(() => {});
+      }
+    }
+  }
+
+  try {
+    await Promise.all(Array.from({ length: Math.min(CONCURRENCY, phones.length) }, worker));
+  } finally {
+    await Broadcast.updateOne(
+      { _id: broadcastId },
+      { $set: { sent, failed, status: "done", finishedAt: new Date() } }
+    ).catch(() => {});
+  }
+}
+
+adminRouter.get("/messages/audience", async (req, res, next) => {
+  try {
+    const audience = z.enum(["all", "vip", "recent"]).catch("all").parse(req.query.audience);
+    const { phones, nigeria } = await collectAudiencePhones(audience);
+    res.json({ audience, ghana: phones.length, nigeria });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.get("/messages", async (_req, res, next) => {
+  try {
+    const list = await Broadcast.find().sort({ createdAt: -1 }).limit(50);
+    res.json({ broadcasts: list.map(serializeBroadcast) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+adminRouter.post("/messages", async (req: AuthedRequest, res, next) => {
+  try {
+    const body = broadcastSchemaBody.parse(req.body ?? {});
+
+    // Test send: one number only, nothing recorded
+    if (body.testPhone) {
+      const target = formatPhoneForMoolre(body.testPhone);
+      if (target.startsWith("234")) {
+        throw new HttpError(400, "SMS can't be sent to Nigerian (+234) numbers. Use a Ghana number for the test.");
+      }
+      const ok = await sendMoolreSms(target, body.message).catch(() => false);
+      if (!ok) throw new HttpError(502, "Test SMS failed. Check the number and your Moolre SMS credit.");
+      res.json({ test: true, message: `Test SMS sent to ${maskPhone(target)}.` });
+      return;
+    }
+
+    // Ignore a "sending" record with no progress for 30 min (e.g. server restarted mid-send)
+    const staleBefore = new Date(Date.now() - 30 * 60 * 1000);
+    await Broadcast.updateMany(
+      { status: "sending", updatedAt: { $lt: staleBefore } },
+      { $set: { status: "done", finishedAt: new Date() } }
+    );
+    const running = await Broadcast.findOne({ status: "sending" });
+    if (running) {
+      throw new HttpError(409, "A message is still being sent. Wait for it to finish before sending another.");
+    }
+
+    const { phones, nigeria } = await collectAudiencePhones(body.audience);
+    if (phones.length === 0) {
+      throw new HttpError(400, "No Ghana customers with a phone number match this audience.");
+    }
+
+    const broadcast = await Broadcast.create({
+      message: body.message,
+      audience: body.audience,
+      status: "sending",
+      total: phones.length,
+      skippedNigeria: nigeria,
+      createdBy: req.user?.name || req.user?.email || "Admin",
+    });
+
+    // Fire and forget: progress is written to the Broadcast record
+    void runBroadcast(broadcast._id.toString(), phones, body.message);
+
+    res.status(202).json({
+      broadcast: serializeBroadcast(broadcast),
+      message: `Sending to ${phones.length} customer${phones.length === 1 ? "" : "s"}…`,
+    });
+  } catch (err) {
+    next(err);
+  }
+});

@@ -15,6 +15,9 @@ export function WelcomeModal({ stats }: { stats: SiteStats }) {
   const [open, setOpen] = useState(false);
 
   const vipPrice = vipProduct?.priceGhs ?? stats.vipPriceGhs;
+  const odds10 = slipProducts.find((p) => p.id === "odds10");
+  const odds10Price = odds10?.priceGhs ?? 30;
+  const odds10Label = odds10?.label ?? "10 Odds";
   const minBoardPrice =
     slipProducts.length > 0
       ? Math.min(...slipProducts.map((p) => p.priceGhs))
@@ -76,11 +79,11 @@ export function WelcomeModal({ stats }: { stats: SiteStats }) {
 
           <div className="mt-8 flex flex-col items-center justify-center gap-3">
             <Link
-              href="/profile"
+              href="/#tips"
               onClick={dismiss}
               className="btn-vip w-full px-6 py-3 text-sm font-extrabold uppercase tracking-wide sm:w-auto"
             >
-              VIP 7-Day Pass · GHS {vipPrice} 👑
+              {odds10Label} Slip · GHS {odds10Price} 🔥
             </Link>
             <a
               href="#reveal-code"
