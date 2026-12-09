@@ -208,7 +208,7 @@ export async function seedDatabase(reset = true): Promise<void> {
   stats.monthlyTips = 340;
   stats.vipMembers = 1864;
   stats.telegramCount = 102400;
-  stats.telegramUrl = "https://t.me/oddnext";
+  stats.telegramUrl = "https://t.me/oddnextofficial";
   stats.vipPriceGhs = config.vipPriceGhs;
   await stats.save();
 

@@ -198,6 +198,6 @@ export const fallbackStats: SiteStats = {
   monthlyTips: 320,
   vipMembers: 1800,
   telegramCount: 100000,
-  telegramUrl: "https://t.me/oddnext",
+  telegramUrl: "https://t.me/oddnextofficial",
   vipPriceGhs: 1500,
 };

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { BRAND_NAME } from "@/lib/api";
+import { TELEGRAM_HANDLE, TELEGRAM_URL } from "@/lib/telegram";
 
 export function Footer() {
   return (
@@ -17,6 +18,14 @@ export function Footer() {
             <Link href="/">Home</Link>
             <Link href="/#tips">Boards</Link>
             <Link href="/profile">VIP</Link>
+            <a
+              href={TELEGRAM_URL}
+              target="_blank"
+              rel="noreferrer"
+              className="font-semibold text-[#2aa3d4] hover:text-[#5cc0ea]"
+            >
+              Telegram · {TELEGRAM_HANDLE}
+            </a>
           </div>
         </div>
         <div className="text-sm text-mute">

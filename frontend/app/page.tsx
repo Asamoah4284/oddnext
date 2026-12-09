@@ -1,3 +1,4 @@
+import { TELEGRAM_URL } from "@/lib/telegram";
 import { Footer } from "@/components/Footer";
 import { Header } from "@/components/Header";
 import { Hero } from "@/components/Hero";
@@ -42,14 +43,14 @@ export default async function HomePage() {
       <Header
         overlay
         telegramCount={stats.telegramCount}
-        telegramUrl={stats.telegramUrl}
+        telegramUrl={TELEGRAM_URL}
       />
       <main>
-        <Hero telegramUrl={stats.telegramUrl} />
+        <Hero telegramUrl={TELEGRAM_URL} />
         <StatsGrid stats={stats} />
         <TipsTable initial={tips} />
         <VipPromo price={stats.vipPriceGhs} />
-        <TelegramPromo count={stats.telegramCount} url={stats.telegramUrl} />
+        <TelegramPromo count={stats.telegramCount} url={TELEGRAM_URL} />
       </main>
       <Footer />
     </>

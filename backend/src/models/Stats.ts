@@ -7,7 +7,7 @@ const statsSchema = new Schema(
     monthlyTips: { type: Number, default: 320 },
     vipMembers: { type: Number, default: 1840 },
     telegramCount: { type: Number, default: 100000 },
-    telegramUrl: { type: String, default: "https://t.me/oddnext" },
+    telegramUrl: { type: String, default: "https://t.me/oddnextofficial" },
     vipPriceGhs: { type: Number, default: 1500 },
   },
   { timestamps: true }
